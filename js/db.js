@@ -16,6 +16,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-storage.js";
 import { firebaseConfig } from "./firebase-config.js";
 import { auth } from "./auth.js";
+import { createShopStore } from "./shop-store.js";
+import { createShopFeed } from "./shop-feed.js";
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 export const dbFs = getFirestore(app);
@@ -105,7 +107,7 @@ export async function listProducts() {
 // Every write in this file sets updated_at, including archive/restore, so a
 // soft delete reaches other devices too. All tabs share ONE listener.
 const PCACHE = { key: "products_v1", fullEveryMs: 7 * 864e5 };
-const pc = { docs: new Map(), maxMs: 0, fullAt: 0, loaded: false };
+const pc = { docs: new Map(), maxMs: 0, fullAt: 0, loaded: false, serverSynced: false };
 const productSubscribers = new Set();
 let productListenerStop = null, productSyncStarted = false;
 
@@ -148,7 +150,11 @@ async function startProductSync() {
   // ">" newest-known minus 1 ms = also re-reads the newest product (1 read) so nothing written in the same millisecond is missed
   const q = pc.maxMs ? query(col, where("updated_at", ">", Timestamp.fromMillis(pc.maxMs - 1)), orderBy("updated_at")) : query(col, orderBy("updated_at"));
   let first = true;
-  productListenerStop = onSnapshot(q, snap => {
+  // includeMetadataChanges: also told when the server has answered with nothing new, so
+  // productsSynced() can say "this list is complete" (the shop's Publish waits for that)
+  productListenerStop = onSnapshot(q, { includeMetadataChanges: true }, snap => {
+    const wasSynced = pc.serverSynced;
+    if (!snap.metadata.fromCache) pc.serverSynced = true;
     const changes = snap.docChanges();
     changes.forEach(ch => {
       // "removed" = the product left this "changed since" window; it still exists (deletes in this app are soft) — keep it
@@ -158,7 +164,7 @@ async function startProductSync() {
       // only server-confirmed times move the sync point (a pending local write only has this device's clock estimate)
       if (!ch.doc.metadata.hasPendingWrites) pc.maxMs = Math.max(pc.maxMs, tsMs(d.updated_at));
     });
-    if (first || changes.length) { first = false; pc.loaded = true; emitProducts(); persistProducts(); }
+    if (first || changes.length || (!wasSynced && pc.serverSynced)) { first = false; pc.loaded = true; emitProducts(); persistProducts(); }
   }, err => console.error("Product sync failed", err));
 }
 export function subscribeProducts(callback) {
@@ -169,10 +175,18 @@ export function subscribeProducts(callback) {
     productSubscribers.delete(callback);
     if (!productSubscribers.size) {                  // last tab left (e.g. sign out): stop the one listener
       productListenerStop?.(); productListenerStop = null; productSyncStarted = false;
-      pc.docs.clear(); pc.loaded = false;
+      pc.docs.clear(); pc.loaded = false; pc.serverSynced = false;
     }
   };
 }
+
+// true once the live product listener has heard from the server (not only the device cache)
+export const productsSynced = () => pc.serverSynced;
+
+// 🛍 VHM Shop: every shop read/write (shop-store.js), given this file's Firestore functions
+export const shop = createShopStore({ doc, collection, getDoc, getDocs, onSnapshot, runTransaction, serverTimestamp }, dbFs, { userEmail: currentUserEmail });
+// 🛍 the website's stock + live files (shop-feed.js), kept up to date while this app is open
+export const shopFeed = createShopFeed({ doc, getDoc, setDoc, serverTimestamp }, dbFs, { log: e => console.warn("shop feed:", e?.message || e) });
 
 export async function getProduct(id) {
   const snap = await getDoc(doc(dbFs, "products", id));

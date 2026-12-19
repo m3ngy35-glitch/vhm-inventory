@@ -5,6 +5,7 @@
 // ============================================================================
 
 import { saveProduct } from "./db.js";
+import { renderShopBox } from "./shop-tab.js";
 import { badge, toast, escapeHtml } from "./ui-components.js";
 import { createImageUploader } from "./image-upload.js";
 import { VARIANT_TYPES, sizesForType, COLOR_SUGGESTIONS, STORAGE_LOCATIONS, SAMPLE_LOCATIONS, LOCATION_FIELDS } from "./constants.js";
@@ -85,6 +86,8 @@ export function openProductForm({ product, categories, tags, onSaved }) {
           <div id="f-images"></div>
         </label>
 
+        <div id="f-shop"></div>
+
         <hr/>
         <h3>Variant Matrix</h3>
         <div class="form-row">
@@ -124,6 +127,9 @@ export function openProductForm({ product, categories, tags, onSaved }) {
   `;
   document.body.appendChild(overlay);
 
+  // 🛍 On the shop (admin-only edits, saved on their own; read-only for staff)
+  const stopShopBox = renderShopBox(overlay.querySelector("#f-shop"), product);
+
   const imagesContainer = overlay.querySelector("#f-images");
   const uploader = createImageUploader(imagesContainer, product?.images || []);
 
@@ -135,6 +141,7 @@ export function openProductForm({ product, categories, tags, onSaved }) {
   // save — otherwise that memory is never freed for the rest of the tab's
   // lifetime.
   function closeForm() {
+    stopShopBox();
     uploader.cleanup();
     overlay.remove();
   }

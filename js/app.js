@@ -3,9 +3,9 @@
 // product cards, locations, and the modals (product form, category/tag manager).
 // ============================================================================
 
-import { subscribeProducts, listCategories, listTags, archiveProduct, restoreProduct, patchProduct, exportAllData } from "./db.js";
+import { subscribeProducts, listCategories, listTags, archiveProduct, restoreProduct, patchProduct, exportAllData, shopFeed } from "./db.js";
 import { buildSearchIndex, searchProducts, highlight } from "./search.js";
-import { badge, toast, openGallery, escapeHtml, confirmDialog } from "./ui-components.js";
+import { badge, toast, openGallery, escapeHtml, confirmDialog, undoToast } from "./ui-components.js";
 import { SIZES, LOCATION_FIELDS, STORAGE_LOCATIONS, SAMPLE_LOCATIONS } from "./constants.js";
 import { openProductForm } from "./product-form.js";
 import { openProductDetail } from "./product-detail.js";
@@ -13,10 +13,11 @@ import { openCategoryTagManager } from "./category-tag-manager.js";
 import { watchAuth, login, logout } from "./auth.js";
 import { initCycleTab, stageChip, ago } from "./cycle-tab.js";
 import { initDashboardTab } from "./dashboard-tab.js";
-import { startSizes, onSizes, sizesLoaded, isSizeTerm, stockRows, sizeTotals, hasSizeInStock, stockAgo, sizesError, checkSizes } from "./stock-sizes.js";
-import { startLiveGuides, applyLiveGuideChanges, onLiveGuides, liveGuideFor } from "./live-guides.js";
+import { startSizes, onSizes, sizesLoaded, isSizeTerm, stockRows, sizeTotals, hasSizeInStock, stockAgo, sizesError, checkSizes, sizesSnapshot } from "./stock-sizes.js";
+import { startLiveGuides, applyLiveGuideChanges, onLiveGuides, liveGuideFor, liveGuidesPayload } from "./live-guides.js";
 import { checkLive, onLive, liveLast, shownEntry } from "./live-feed.js";
 import { structuredGuide, parseGuide, fitRange } from "./weight-guide.js";
+import { initShopTab, registerShopProducts, stopShopData } from "./shop-tab.js";
 
 const state = {
   products: [],
@@ -280,16 +281,6 @@ function refreshLocLists() {
   fill("dl-loc-stock", [...STORAGE_LOCATIONS, ...state.products.map(p => p[LOCATION_FIELDS.stock])]);
   fill("dl-loc-sample", [...SAMPLE_LOCATIONS, ...state.products.map(p => p[LOCATION_FIELDS.sample])]);
 }
-let undoTimer = null;
-function undoToast(message, onUndo) {
-  let el = document.getElementById("undo-toast");
-  if (!el) { el = document.createElement("div"); el.id = "undo-toast"; el.className = "undo-toast"; document.body.appendChild(el); }
-  el.innerHTML = `<span></span><button type="button">Undo · ដកវិញ</button>`;
-  el.querySelector("span").textContent = message;
-  el.querySelector("button").onclick = async () => { el.classList.remove("show"); try { await onUndo(); } catch (e) { toast("Undo failed: " + e.message, "error"); } };
-  el.classList.add("show");
-  clearTimeout(undoTimer); undoTimer = setTimeout(() => el.classList.remove("show"), 6000);
-}
 
 // Sizes in stock (Vrich Sale page remain + stock not in the sale yet).
 function renderSizeChips(p) {
@@ -507,14 +498,18 @@ async function downloadBackup() {
 let cycleTabInitialized = false;
 let unsubscribeCycleTab = null;
 let dashTab = null;            // the 📊 Dashboard, set up the first time it is opened
+let shopTab = null;            // the 🛍 Shop, set up the first time it is opened
 // tabs that reuse the Products tab's live product list instead of opening their own Firestore listener
 const productWatchers = new Set();
+registerShopProducts(() => state.allProducts);   // the product editor's 🛍 box uses the same list
 function wireNav() {
   const navProducts = document.getElementById("nav-products");
   const navCycle = document.getElementById("nav-cycle");
   const cycleView = document.getElementById("cycle-view");
   const navDash = document.getElementById("nav-dash");
   const dashView = document.getElementById("dash-view");
+  const navShop = document.getElementById("nav-shop");
+  const shopView = document.getElementById("shop-view");
   const productsView = document.getElementById("products-view");
   const toolbar = document.getElementById("products-toolbar");
   const toolbarActions = document.getElementById("products-toolbar-actions");
@@ -526,6 +521,9 @@ function wireNav() {
     cycleView.hidden = which !== "cycle";
     navDash.classList.toggle("active", which === "dash");
     dashView.hidden = which !== "dash";
+    navShop.classList.toggle("active", which === "shop");
+    shopView.hidden = which !== "shop";
+    if (which !== "shop") shopTab?.hide();
     productsView.hidden = which !== "products";
     toolbar.hidden = which !== "products";
     toolbarActions.hidden = which !== "products";
@@ -559,6 +557,18 @@ function wireNav() {
     }
     dashTab.show();
   };
+
+  navShop.onclick = () => {
+    show("shop");
+    if (!shopTab) {
+      shopTab = initShopTab(shopView, {
+        getProducts: () => state.allProducts,
+        onProducts: fn => { productWatchers.add(fn); return () => productWatchers.delete(fn); },
+        editProduct: p => openProductForm({ product: p, categories: state.categories, tags: state.tags, onSaved: () => {} }),
+      });
+    }
+    shopTab.show();
+  };
 }
 
 let unsubscribeProducts = null;
@@ -582,6 +592,11 @@ async function startApp() {
     unsubscribeLiveGuides?.();
     unsubscribeLiveGuides = onLiveGuides(() => { if (state.searchIndex.length) renderGrid(); });
     startLiveGuides();
+    // 🛍 website files (stock + live): any open, signed-in device keeps them up to date
+    shopFeed.start({
+      sources: () => { const s = sizesSnapshot(); return { snap: s, snapAt: s?.at, guides: liveGuidesPayload() }; },
+      subscribe: fn => { const a = onSizes(fn), b = onLiveGuides(fn); return () => { a(); b(); }; },
+    });
     unsubscribeLiveFeed?.();
     unsubscribeLiveFeed = onLive(() => {
       const live = liveLast();
@@ -628,6 +643,12 @@ function showLogin() {
   cycleTabInitialized = false;
   dashTab?.stop();
   dashTab = null;
+  shopTab?.stop();
+  shopTab = null;
+  stopShopData();
+  shopFeed.stop();
+  const sv = document.getElementById("shop-view");
+  if (sv) sv.innerHTML = "";
   const dv = document.getElementById("dash-view");
   if (dv) dv.innerHTML = "";
   const cycleView = document.getElementById("cycle-view");

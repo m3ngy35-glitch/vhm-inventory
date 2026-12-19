@@ -21,6 +21,8 @@ function adopt(value) {
 }
 
 export const liveGuideFor = code => byCode.get(norm(code)) || null;
+// the whole snapshot (for the website's stock file: shop-feed.js copies the weights of published codes)
+export const liveGuidesPayload = () => payload;
 export const liveGuidesError = () => err;
 export const onLiveGuides = fn => { listeners.add(fn); return () => listeners.delete(fn); };
 

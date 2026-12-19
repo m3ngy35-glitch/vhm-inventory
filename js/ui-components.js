@@ -92,3 +92,15 @@ export function escapeHtml(s) {
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
+
+// Bottom bar with an Undo button for 6 s (location edits on the cards, shop membership changes)
+let undoTimer = null;
+export function undoToast(message, onUndo) {
+  let el = document.getElementById("undo-toast");
+  if (!el) { el = document.createElement("div"); el.id = "undo-toast"; el.className = "undo-toast"; document.body.appendChild(el); }
+  el.innerHTML = `<span></span><button type="button">Undo · ដកវិញ</button>`;
+  el.querySelector("span").textContent = message;
+  el.querySelector("button").onclick = async () => { el.classList.remove("show"); try { await onUndo(); } catch (e) { toast("Undo failed: " + e.message, "error"); } };
+  el.classList.add("show");
+  clearTimeout(undoTimer); undoTimer = setTimeout(() => el.classList.remove("show"), 6000);
+}
