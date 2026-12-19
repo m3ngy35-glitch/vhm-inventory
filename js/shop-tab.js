@@ -14,7 +14,7 @@
 
 import { shop, productsSynced, shopFeed } from "./db.js";
 import { SHOP } from "./shop-config.js";
-import { buildCatalog, diffCatalog, checkPublish, resolveCodes, normCode, REASONS, slugify, validSlug, slugTakenBy, photoList, priceInfo, encodeCatalog, moveId, contentJson, sha256Hex, validateCatalog } from "./shop-catalog.js";
+import { buildCatalog, diffCatalog, checkPublish, resolveCodes, normCode, REASONS, slugify, validSlug, slugTakenBy, photoList, encodeCatalog, moveId, contentJson, sha256Hex, validateCatalog } from "./shop-catalog.js";
 import { stockRows, sizesLoaded, sizeTotals, onSizes } from "./stock-sizes.js";
 import { toast, escapeHtml as esc, confirmDialog, undoToast } from "./ui-components.js";
 import { askPin } from "./category-tag-manager.js";
@@ -633,7 +633,6 @@ export function renderShopBox(container, product) {
     const st = built?.status.get(pid);
     const code = normCode(product.master_code);
     const isLive = !!D.live.catalog?.products?.[code];
-    const auto = priceInfo(product, "");
     const why = !mine.length ? "Not in any shop category · មិនទាន់នៅក្នុងប្រភេទ"
       : st?.published ? (isLive ? "On the website · លើវេបសាយ" : "Goes on the website at the next Publish · រង់ចាំផ្សាយ")
       : `Not on the website: ${(st?.reasons || []).map(r => REASONS[r] || r).join(", ")}${isLive ? " (still live until the next Publish)" : ""}`;
@@ -646,7 +645,7 @@ export function renderShopBox(container, product) {
         <select id="sb-add" ${admin && rest.length ? "" : "disabled"}><option value="">+ បន្ថែមប្រភេទ · Add</option>${rest.map(c => `<option value="${esc(c.id)}">${esc(c.km)} · ${esc(c.en || "")} (${(c.product_ids || []).length})</option>`).join("")}</select></div></div>
       <div class="form-row">
         <label>ឈ្មោះខ្មែរ · Khmer name <input id="sb-km" data-keep="sb-km" data-saved="${esc(item.km || "")}" value="${esc(item.km || "")}" maxlength="${SHOP.maxNameText}" placeholder="${esc(product.name || "")}" ${admin ? "" : "disabled"} /></label>
-        <label>តម្លៃលើវេបសាយ · Price shown <input id="sb-price" data-keep="sb-price" data-saved="${esc(item.price || "")}" value="${esc(item.price || "")}" maxlength="${SHOP.maxPriceText}" placeholder="${esc(auto.price ? (auto.price_from ? `from ${auto.price}` : auto.price) + " (from the variants)" : "no price → ask in chat")}" ${admin ? "" : "disabled"} /></label>
+        <label>តម្លៃលើវេបសាយ · Price shown <input id="sb-price" data-keep="sb-price" data-saved="${esc(item.price || "")}" value="${esc(item.price || "")}" maxlength="${SHOP.maxPriceText}" placeholder="empty = no price on the website" ${admin ? "" : "disabled"} /></label>
       </div>
       <p class="muted shop-small">These save by themselves (separate from Save Changes) and show on the website after Publish. · ការកែនឹងឃើញលើវេបសាយ បន្ទាប់ពីចុច “ផ្សាយ”</p>`);
     $b.querySelector("#sb-show").onchange = async e => {

@@ -90,16 +90,12 @@ export function moveId(list, id, toIndex) {
 export function cleanText(s, max) {
   return (s ?? "").toString().replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
-const money = n => "$" + (Number.isInteger(n) ? String(n) : n.toFixed(2));
-// Owner 18 Dec: price is shown. A typed "Price shown" wins; otherwise the variant prices
-// (one price → "$12", different prices → "$12" + price_from, the site says "from"). None → "".
+// Owner 19 Dec: the website price comes ONLY from the "Price shown" box (🛍 On the shop card),
+// never from the variant prices ("the price should take from the card not variant").
+// Empty box → no price on the website (nothing invented). price_from stays in the format,
+// always false now, so phones holding an older page keep working.
 export function priceInfo(product, override) {
-  const typed = cleanText(override, SHOP.maxPriceText);
-  if (typed) return { price: typed, price_from: false };
-  const ps = (product?.variants || []).map(v => Number(v.price)).filter(n => Number.isFinite(n) && n > 0);
-  if (!ps.length) return { price: "", price_from: false };
-  const min = Math.min(...ps), max = Math.max(...ps);
-  return { price: money(min), price_from: max > min };
+  return { price: cleanText(override, SHOP.maxPriceText), price_from: false };
 }
 const HEX6 = /^#[0-9a-f]{6}$/i;
 export function colourList(product) {
