@@ -23,7 +23,7 @@
 // ============================================================================
 
 import { sizesSnapshot, onSizes, stockAgo, sizesError, checkSizes, sizeRank, stockMainCode } from "./stock-sizes.js";
-import { checkLive, liveLast, onLive, liveOutOf, liveError } from "./live-feed.js";
+import { checkLive, liveLast, onLive, liveOutOf, liveError, overlayDays } from "./live-feed.js";
 import { loadDays, loadLives, DAYS } from "./dash-history.js";
 import { LOCATION_FIELDS } from "./constants.js";
 import { escapeHtml, toast } from "./ui-components.js";
@@ -257,6 +257,7 @@ export function initDashboardTab(container, { getProducts, onProducts, getCatego
     // ---- 7 does going live sell it? ----
     const effect = { sessions: [], shown: 0, shownN: 0, base: 0, baseN: 0 };
     for (const s of lives) {
+      if (s.partial) continue;
       const t = new Date(s.startedAt).getTime();
       let i = -1; for (let k = 0; k < points.length; k++) if (points[k].at <= t) i = k;
       const j = points.findIndex(p => p.at >= t + LIVE_EFFECT_DAYS * DAY - 6 * 3600e3);
@@ -283,8 +284,9 @@ export function initDashboardTab(container, { getProducts, onProducts, getCatego
     };
   }
   function mergedLives() {
-    const L = liveLast(), list = S.lives.slice();
-    if (L && L.id && !list.some(x => x.id === L.id)) list.push({ id: L.id, startedAt: L.startedAt, endedAt: L.endedAt, codes: (L.codes || []).map(c => ({ ...c, code: norm(c.code) })) });
+    // the overlay's days count for "when was it last on live"; section 7 needs complete lives, so it skips them
+    const L = liveLast(), list = S.lives.map(x => (x.id === L?.id ? { ...x, partial: true } : x)).concat(overlayDays().filter(x => x.id !== L?.id).map(x => ({ ...x, partial: true })));
+    if (L && L.id) list.push({ id: L.id, startedAt: L.startedAt, endedAt: L.endedAt, codes: (L.codes || []).map(c => ({ ...c, code: norm(c.code) })), partial: L.id.startsWith("overlay_") });
     return list.sort((a, b) => new Date(a.startedAt) - new Date(b.startedAt));
   }
 
@@ -392,7 +394,7 @@ export function initDashboardTab(container, { getProducts, onProducts, getCatego
           <div class="dash-meta">${chips(it)}${fit ? ` <span class="dash-fit">fits ${fit.min}–${fit.max} kg · សម ${fit.min}–${fit.max} គីឡូ</span>` : ""}</div>
         </div>
       </div>`);
-    const since = D.historyFrom ? `Live history since ${shortDate(D.historyFrom)} (VHM Live Log ⏹ End live).` : "No live history yet — it starts with the next ⏹ End live in VHM Live Log.";
+    const since = D.historyFrom ? `Live history since ${shortDate(D.historyFrom)} (VHM Overlay + Live Log).` : "No live history yet — it starts when a code is put on the VHM Overlay.";
     return section("s3", "Put on live next", "យកទៅ Live បន្ទាប់", `In stock, not shown in a live for ${NOT_LIVE_DAYS}+ days (or never), most pieces first. ${since}`, rows, "Every code in stock was shown recently ✓");
   }
 
